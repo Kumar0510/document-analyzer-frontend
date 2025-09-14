@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import "./App.css";   // optional styling
-import { Button } from "./components/ui/button"; 
+import "./App.css";
+import { Button } from "./components/ui/button";
 import { Card, CardContent } from "./components/ui/card";
+import { model } from "./gemini"; // 👈 Gemini import
 
 export default function App() {
   const [file, setFile] = useState(null);
@@ -9,10 +10,11 @@ export default function App() {
   const [clauses, setClauses] = useState([]);
   const [qa, setQa] = useState([]);
   const [question, setQuestion] = useState("");
+  const [loading, setLoading] = useState(false); // 👈 for Gemini spinner
 
   const handleFileChange = (e) => setFile(e.target.files[0]);
 
-  // Upload + analyze document
+  // Upload + analyze document (backend API)
   const handleUpload = async () => {
     if (!file) return alert("Upload a document first!");
     const formData = new FormData();
@@ -27,54 +29,74 @@ export default function App() {
     setClauses(data.clauses || []);
   };
 
-  // Generate summary only
+  // ✅ Generate summary using Gemini API instead of backend
   const handleGenerateSummary = async () => {
     if (!file) return alert("Upload a document first!");
-    const formData = new FormData();
-    formData.append("document", file);
+    try {
+      setLoading(true);
 
-    const res = await fetch("http://localhost:5000/summary", {
-      method: "POST",
-      body: formData,
-    });
+      // Read uploaded file text
+      const text = await file.text();
 
-    const data = await res.json();
-    setSummary(data.summary || "No summary found.");
+      const prompt = `Summarize this legal document in plain English:\n\n${text}`;
+      const result = await model.generateContent(prompt);
+      const response = await result.response;
+
+      setSummary(response.text() || "No summary found.");
+    } catch (error) {
+      console.error("Gemini API Error:", error);
+      setSummary("❌ Failed to generate summary. Check console for details.");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleAsk = async () => {
-    if (!question) return;
-    const res = await fetch("http://localhost:5000/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
-    });
-    const data = await res.json();
-    setQa([...qa, { q: question, a: data.answer }]);
+  // ✅ Use Gemini for Q&A
+const handleAsk = async () => {
+  if (!question) return alert("Type a question first!");
+  if (!file) return alert("Upload a document first!");
+
+  try {
+    // Read file text for context
+    const text = await file.text();
+
+    const prompt = `
+    You are a legal assistant. Based on the following document, answer the user's question clearly and simply.
+    
+    Document:
+    ${text}
+    
+    Question: ${question}
+    `;
+
+    const result = await model.generateContent(prompt);
+    const response = await result.response;
+
+    setQa([...qa, { q: question, a: response.text() }]);
     setQuestion("");
-  };
+  } catch (error) {
+    console.error("Gemini Q&A Error:", error);
+    setQa([...qa, { q: question, a: "❌ Failed to get answer from Gemini." }]);
+  }
+};
+
 
   return (
     <div className="mx-auto min-h-screen bg-blue-100 w-4/5">
-
       {/* header section */}
       <div className="sticky top-0 bg-white shadow z-50 pt-2 pb-1">
         <h1 className="text-3xl font-bold text-center">
           Legal Document Simplifier
         </h1>
       </div>
-      
+
       <Card className="p-4 m-2 max-w-2xl mx-auto shadow-lg">
         <CardContent>
-          
           {/* File Upload + Analyze Section (in one line) */}
           <div className="flex items-center gap-3 mb-4">
-            {/* File Upload */}
             <div className="flex-1 p-3 bg-white shadow-md rounded">
               <input type="file" onChange={handleFileChange} className="w-full" />
             </div>
-
-            {/* Analyze Button */}
             <Button onClick={handleUpload} className="h-full px-6">
               Analyze
             </Button>
@@ -84,8 +106,9 @@ export default function App() {
           <Button
             onClick={handleGenerateSummary}
             className="mb-4 w-full bg-green-600 hover:bg-green-700"
+            disabled={loading}
           >
-            Generate Summary
+            {loading ? "Generating..." : "Generate Summary"}
           </Button>
 
           {/* Summary Section */}
@@ -133,7 +156,6 @@ export default function App() {
           </div>
         </CardContent>
       </Card>
-      
     </div>
   );
 }
